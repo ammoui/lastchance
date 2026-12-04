@@ -6,6 +6,12 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/Lobby.unity
+    guid: d662e5dae2eb41cba7b5776c28985b83
+  - enabled: 1
+    path: Assets/Scenes/RoomLevel1.unity
+    guid: 7dfe73d3f6794f7d8386ffb842d12a38
+  - enabled: 1
     path: Assets/Scenes/Room.unity
     guid: 9c16b2382b0894c50934931c24be8f91
   - enabled: 1
