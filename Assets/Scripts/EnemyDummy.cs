@@ -130,15 +130,24 @@ public class EnemyDummy : MonoBehaviour
             return false;
 
         Vector3 origin = body != null ? body.bounds.center : transform.position + Vector3.up;
-        foreach (RaycastHit hit in Physics.RaycastAll(origin, player.transform.position - origin,
-                     Vector3.Distance(origin, player.transform.position), Physics.DefaultRaycastLayers,
-                     QueryTriggerInteraction.Ignore))
+        Vector3 destination = player.transform.position;
+        // A ray misses colliders that contain its origin. Check from both ends
+        // so an enemy partly inside a wall still cannot hit through it.
+        return !HasAttackObstacle(origin, destination, player.transform)
+            && !HasAttackObstacle(destination, origin, player.transform);
+    }
+
+    private bool HasAttackObstacle(Vector3 from, Vector3 to, Transform player)
+    {
+        Vector3 offset = to - from;
+        foreach (RaycastHit hit in Physics.RaycastAll(from, offset, offset.magnitude,
+                     Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
         {
             Transform obstacle = hit.collider.transform;
-            if (!obstacle.IsChildOf(transform) && !player.transform.IsChildOf(obstacle))
-                return false;
+            if (!obstacle.IsChildOf(transform) && !player.IsChildOf(obstacle))
+                return true;
         }
-        return true;
+        return false;
     }
 
     private void EndWindup()
