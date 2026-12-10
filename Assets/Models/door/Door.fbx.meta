@@ -3,7 +3,22 @@ guid: 830e0dc4c957344ecb92c91b8af7348d
 ModelImporter:
   serializedVersion: 24300
   internalIDToNameTable: []
-  externalObjects: {}
+  externalObjects:
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: medieval_wood
+    second: {fileID: 2100000, guid: 54487da93f7896c4c8fdc72c2cbca253, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: metal_plate_02
+    second: {fileID: 2100000, guid: 569e88833e6b2aa42842e28af24d4358, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: rock_wall_16
+    second: {fileID: 2100000, guid: 876dc98fa347e034b939f60615bb0994, type: 2}
   materials:
     materialImportMode: 2
     materialName: 0
