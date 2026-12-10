@@ -11,18 +11,23 @@ public sealed class PlayerHealth : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void Register()
     {
-        SceneManager.sceneLoaded -= AttachInRoom;
-        SceneManager.sceneLoaded += AttachInRoom;
+        SceneManager.sceneLoaded -= AttachInCombatScene;
+        SceneManager.sceneLoaded += AttachInCombatScene;
     }
 
-    private static void AttachInRoom(Scene scene, LoadSceneMode mode)
+    private static void AttachInCombatScene(Scene scene, LoadSceneMode mode)
     {
         if (scene.path != "Assets/Scenes/Room.unity" &&
-            scene.path != "Assets/Scenes/RoomGap.unity")
+            scene.path != "Assets/Scenes/RoomGap.unity" &&
+            scene.path != "Assets/Scenes/RoomLevel1.unity")
             return;
 
         var camera = Camera.main;
-        if (camera != null && !camera.TryGetComponent<PlayerHealth>(out _))
+        if (camera == null)
+            return;
+
+        SparkGuide.Create(camera.transform);
+        if (!camera.TryGetComponent<PlayerHealth>(out _))
             camera.gameObject.AddComponent<PlayerHealth>();
     }
 
