@@ -11,14 +11,16 @@ public sealed class PlayerHealth : MonoBehaviour
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void Register()
     {
-        SceneManager.sceneLoaded -= AttachInRoom;
-        SceneManager.sceneLoaded += AttachInRoom;
+        SceneManager.sceneLoaded -= AttachInGameplayScene;
+        SceneManager.sceneLoaded += AttachInGameplayScene;
     }
 
-    private static void AttachInRoom(Scene scene, LoadSceneMode mode)
+    private static void AttachInGameplayScene(Scene scene, LoadSceneMode mode)
     {
         if (scene.path != "Assets/Scenes/Room.unity" &&
-            scene.path != "Assets/Scenes/RoomGap.unity")
+            scene.path != "Assets/Scenes/RoomGap.unity" &&
+            scene.path != "Assets/Scenes/Lobby.unity" &&
+            scene.path != "Assets/Scenes/RoomLevel1.unity")
             return;
 
         var camera = Camera.main;
