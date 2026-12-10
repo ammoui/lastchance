@@ -74,6 +74,16 @@ public sealed class HealthBarUI : MonoBehaviour
         return image;
     }
 
+    public void ShowDefeat()
+    {
+        label.rectTransform.sizeDelta = new Vector2(640f, 100f);
+        label.rectTransform.anchoredPosition = new Vector2(0f, 270f);
+        label.color = Color.white;
+        label.fontSize = 42;
+        label.gameObject.AddComponent<Outline>().effectDistance = new Vector2(2f, -2f);
+        label.text = "Поражение\nВозвращение в лобби";
+    }
+
     public void SetHealth(int current, int maximum)
     {
         fill.fillAmount = maximum > 0 ? Mathf.Clamp01((float)current / maximum) : 0f;

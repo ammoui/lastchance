@@ -50,6 +50,9 @@ public sealed class ArchiveSceneDoor : MonoBehaviour, IXRSelectFilter
         if (sceneLoad != null || playerCamera == null)
             return false;
 
+        if (playerCamera.TryGetComponent<PlayerHealth>(out var player) && player.Health == 0)
+            return false;
+
         // Measure from the player on the floor plane so headset height doesn't affect reach.
         Vector3 offset = playerCamera.transform.position - transform.position;
         offset.y = 0f;

@@ -39,8 +39,16 @@ public class EnemyDummy : MonoBehaviour
     [SerializeField, Min(0f)] private float attackCooldown = 1.6f;
     [SerializeField, Min(1)] private int attackDamage = 1;
 
+    [Header("Прыжки при движении")]
+    [SerializeField, Min(0f)] private float hopHeight;
+    [SerializeField, Min(0.1f)] private float hopPeriod = 0.55f;
+
     private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
     private Renderer body;
+    private Transform hopVisual;
+    private Vector3 restVisualPosition;
+    private Vector3 restBodyCenter;
+    private float hopPhase;
     private MaterialPropertyBlock attackTint;
     private MaterialPropertyBlock originalTint;
     private bool preparingAttack;
@@ -61,6 +69,12 @@ public class EnemyDummy : MonoBehaviour
         body = GetComponentInChildren<MeshRenderer>();
         if (body != null)
         {
+            restBodyCenter = transform.InverseTransformPoint(body.bounds.center);
+            if (hopHeight > 0f && body.transform != transform)
+            {
+                hopVisual = body.transform;
+                restVisualPosition = hopVisual.localPosition;
+            }
             originalTint = new MaterialPropertyBlock();
             attackTint = new MaterialPropertyBlock();
         }
@@ -132,7 +146,11 @@ public class EnemyDummy : MonoBehaviour
         {
             body.GetPropertyBlock(originalTint);
             body.GetPropertyBlock(attackTint);
-            attackTint.SetColor(BaseColorId, new Color(1f, 0.35f, 0.05f));
+            Material material = body.sharedMaterial;
+            float opacity = material != null && material.HasProperty(BaseColorId)
+                ? material.GetColor(BaseColorId).a
+                : 1f;
+            attackTint.SetColor(BaseColorId, new Color(1f, 0.35f, 0.05f, opacity));
             body.SetPropertyBlock(attackTint);
         }
     }
@@ -143,7 +161,8 @@ public class EnemyDummy : MonoBehaviour
             (target - transform.position).sqrMagnitude > attackRange * attackRange)
             return false;
 
-        Vector3 origin = body != null ? body.bounds.center : transform.position + Vector3.up;
+        Vector3 origin = hopVisual != null ? transform.TransformPoint(restBodyCenter)
+            : body != null ? body.bounds.center : transform.position + Vector3.up;
         Vector3 destination = player.transform.position;
         // A ray misses colliders that contain its origin. Check from both ends
         // so an enemy partly inside a wall still cannot hit through it.
@@ -179,6 +198,9 @@ public class EnemyDummy : MonoBehaviour
     private void OnDisable()
     {
         EndWindup();
+        if (hopVisual != null)
+            hopVisual.localPosition = restVisualPosition;
+        hopPhase = 0f;
     }
 
     /// <summary>
@@ -224,11 +246,31 @@ public class EnemyDummy : MonoBehaviour
 
     private void LateUpdate()
     {
+        UpdateHop();
         Camera cam = Camera.main;
         if (cam != null)
         {
             Transform bar = healthBar.transform;
             bar.rotation = Quaternion.LookRotation(bar.position - cam.transform.position);
         }
+    }
+
+    private void UpdateHop()
+    {
+        if (hopVisual == null)
+            return;
+
+        bool moving = agent.isOnNavMesh && !agent.isStopped && agent.velocity.sqrMagnitude > 0.01f;
+        if (moving || hopPhase > 0f)
+        {
+            hopPhase += Time.deltaTime / hopPeriod;
+            if (hopPhase >= 1f)
+                hopPhase = moving ? Mathf.Repeat(hopPhase, 1f) : 0f;
+        }
+
+        // The last part of the cycle is grounded, giving each hop a distinct landing.
+        float flight = Mathf.Clamp01(hopPhase / 0.8f);
+        float height = 4f * hopHeight * flight * (1f - flight);
+        hopVisual.localPosition = restVisualPosition + Vector3.up * height;
     }
 }
