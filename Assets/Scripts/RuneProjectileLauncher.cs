@@ -24,6 +24,12 @@ public class RuneProjectileLauncher : MonoBehaviour
     [SerializeField] private Color projectileColor = new Color(1f, 0.7f, 0.2f);
 
     private RuneCaster cachedCaster;
+    private GameObject missileVisual;
+
+    private void Awake()
+    {
+        missileVisual = Resources.Load<GameObject>("Missile");
+    }
 
     private void OnEnable()
     {
@@ -96,19 +102,50 @@ public class RuneProjectileLauncher : MonoBehaviour
 
     private void Spawn(Vector3 origin, Vector3 dir, Transform target)
     {
-        var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        go.name = "IskraProjectile";
-        go.transform.localScale = Vector3.one * size;
-        // физика не нужна, но Collider от примитива мешает — убираем
-        Destroy(go.GetComponent<Collider>());
+        GameObject go;
+        Material mat = null;
+        if (missileVisual != null)
+        {
+            go = new GameObject("IskraProjectile");
+            var visual = Instantiate(missileVisual, go.transform, false);
+            visual.transform.localPosition = Vector3.zero;
+            FitVisual(visual);
+        }
+        else
+        {
+            go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            go.name = "IskraProjectile";
+            go.transform.localScale = Vector3.one * size;
+            Destroy(go.GetComponent<Collider>());
+            mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            mat.SetColor("_BaseColor", projectileColor);
+            mat.SetColor("_EmissionColor", projectileColor * 2f);
+            mat.EnableKeyword("_EMISSION");
+            go.GetComponent<Renderer>().material = mat;
+        }
 
-        Material mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
-        mat.SetColor("_BaseColor", projectileColor);
-        mat.SetColor("_EmissionColor", projectileColor * 2f);
-        mat.EnableKeyword("_EMISSION");
-        go.GetComponent<Renderer>().material = mat;
-
+        go.transform.rotation = Quaternion.LookRotation(dir);
         var proj = go.AddComponent<RuneProjectile>();
         proj.Init(origin, dir, target, mat, speed, turnSpeed, hitRadius, lifetime, damage);
+    }
+
+    private void FitVisual(GameObject visual)
+    {
+        var renderers = visual.GetComponentsInChildren<Renderer>();
+        if (renderers.Length == 0)
+            return;
+
+        Bounds bounds = renderers[0].bounds;
+        for (int i = 1; i < renderers.Length; i++)
+            bounds.Encapsulate(renderers[i].bounds);
+
+        Vector3 dimensions = bounds.size;
+        float diameter = Mathf.Max(dimensions.x, dimensions.y, dimensions.z);
+        if (diameter <= Mathf.Epsilon)
+            return;
+
+        float fit = size / diameter;
+        visual.transform.localScale *= fit;
+        visual.transform.localPosition = -bounds.center * fit;
     }
 }
