@@ -16,6 +16,19 @@ public class EnemyDummy : MonoBehaviour
     [SerializeField, Tooltip("Дистанция остановки от игрока, м")]
     private float stoppingDistance = 1.3f;
 
+    [Header("Зрение")]
+    [SerializeField, Tooltip("Бежать к игроку только при прямой видимости")]
+    private bool requireLineOfSight = true;
+
+    [SerializeField, Tooltip("Высота 'глаз' над опорной точкой моба, м")]
+    private float eyeHeight = 1.6f;
+
+    [SerializeField, Tooltip("Дальность зрения, м")]
+    private float viewDistance = 30f;
+
+    [SerializeField, Tooltip("Слои, которые заслоняют обзор (стены, колонны)")]
+    private LayerMask occlusionMask = ~0; // всё
+
     [Header("Здоровье")]
     [SerializeField] private int maxHealth = 4;
     [SerializeField] private float healthBarHeight = 2.2f;
@@ -74,23 +87,24 @@ public class EnemyDummy : MonoBehaviour
     private void Update()
     {
         Camera cam = Camera.main;
-        if (cam == null)
+        if (cam == null || !agent.isOnNavMesh || health <= 0)
             return;
 
-        // Позицию игрока берём с камеры, а не с корня рига:
-        // при движении головы риг остаётся на месте.
-        Vector3 target = cam.transform.position;
-        target.y = transform.position.y; // цель на уровне пола, а не на высоте головы
-
-        if (!agent.isOnNavMesh || health <= 0)
-            return;
-
+        Vector3 cameraPosition = cam.transform.position;
+        bool canSeePlayer = !requireLineOfSight || CanSee(cameraPosition);
+        Vector3 target = cameraPosition;
+        target.y = transform.position.y;
         cam.TryGetComponent(out PlayerHealth player);
         agent.stoppingDistance = player != null
             ? Mathf.Min(stoppingDistance, attackRange * 0.9f)
             : stoppingDistance;
-        UpdateAttack(player, target);
-        if (!preparingAttack)
+
+        // Завершить начатый замах нужно даже при потере видимости.
+        if (preparingAttack || canSeePlayer)
+            UpdateAttack(player, target);
+
+        agent.isStopped = preparingAttack || !canSeePlayer;
+        if (!agent.isStopped)
             agent.SetDestination(target);
     }
 
@@ -165,6 +179,34 @@ public class EnemyDummy : MonoBehaviour
     private void OnDisable()
     {
         EndWindup();
+    }
+
+    /// <summary>
+    /// Прямая видимость: луч от "глаз" моба к камере не должен упираться
+    /// в геометрию сцены. Попадание в самого игрока (его риг)
+    /// помехой не считается — значит, мы его видим.
+    /// </summary>
+    private bool CanSee(Vector3 target)
+    {
+        Vector3 eye = transform.position + Vector3.up * eyeHeight;
+        Vector3 toTarget = target - eye;
+
+        if (toTarget.magnitude > viewDistance)
+            return false;
+
+        Camera cam = Camera.main;
+        foreach (RaycastHit hit in Physics.RaycastAll(eye, toTarget.normalized, toTarget.magnitude,
+                     occlusionMask, QueryTriggerInteraction.Ignore))
+        {
+            Transform obstacle = hit.collider.transform;
+            if (obstacle.IsChildOf(transform) ||
+                (cam != null && obstacle.IsChildOf(cam.transform.root)))
+                continue;
+
+            return false;
+        }
+
+        return true;
     }
 
     private void OnValidate()

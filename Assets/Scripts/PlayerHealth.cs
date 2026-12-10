@@ -17,7 +17,8 @@ public sealed class PlayerHealth : MonoBehaviour
 
     private static void AttachInRoom(Scene scene, LoadSceneMode mode)
     {
-        if (scene.path != "Assets/Scenes/Room.unity")
+        if (scene.path != "Assets/Scenes/Room.unity" &&
+            scene.path != "Assets/Scenes/RoomGap.unity")
             return;
 
         var camera = Camera.main;
