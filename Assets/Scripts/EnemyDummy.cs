@@ -4,7 +4,7 @@ using UnityEngine.AI;
 
 /// <summary>
 /// Болванчик-враг: бежит к позиции камеры игрока (Camera.main)
-/// и останавливается на заданной дистанции. Атака — отдельной задачей.
+/// и атакует игрока в ближнем бою.
 /// Здоровье: 4 HP (диздок), урон наносит снаряд Искры — 2 ед.
 /// </summary>
 [RequireComponent(typeof(NavMeshAgent))]
@@ -16,14 +16,47 @@ public class EnemyDummy : MonoBehaviour
     [SerializeField, Tooltip("Дистанция остановки от игрока, м")]
     private float stoppingDistance = 1.3f;
 
+    [Header("Зрение")]
+    [SerializeField, Tooltip("Бежать к игроку только при прямой видимости")]
+    private bool requireLineOfSight = true;
+
+    [SerializeField, Tooltip("Высота 'глаз' над опорной точкой моба, м")]
+    private float eyeHeight = 1.6f;
+
+    [SerializeField, Tooltip("Дальность зрения, м")]
+    private float viewDistance = 30f;
+
+    [SerializeField, Tooltip("Слои, которые заслоняют обзор (стены, колонны)")]
+    private LayerMask occlusionMask = ~0; // всё
+
     [Header("Здоровье")]
     [SerializeField] private int maxHealth = 4;
     [SerializeField] private float healthBarHeight = 2.2f;
 
+    [Header("Ближняя атака")]
+    [SerializeField, Min(0.1f)] private float attackRange = 1.3f;
+    [SerializeField, Min(0f)] private float windup = 0.7f;
+    [SerializeField, Min(0f)] private float attackCooldown = 1.6f;
+    [SerializeField, Min(1)] private int attackDamage = 1;
+
+    [Header("Прыжки при движении")]
+    [SerializeField, Min(0f)] private float hopHeight;
+    [SerializeField, Min(0.1f)] private float hopPeriod = 0.55f;
+
+    private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+    private Renderer body;
+    private Transform hopVisual;
+    private Vector3 restVisualPosition;
+    private Vector3 restBodyCenter;
+    private float hopPhase;
+    private MaterialPropertyBlock attackTint;
+    private MaterialPropertyBlock originalTint;
+    private bool preparingAttack;
+    private float attackAt;
+    private float nextAttackAt;
     private NavMeshAgent agent;
     private int health;
-    private Transform healthFill;
-    private Material healthFillMaterial;
+    private HealthBarUI healthBar;
 
     public int Health => health;
     public int MaxHealth => maxHealth;
@@ -33,8 +66,21 @@ public class EnemyDummy : MonoBehaviour
     {
         agent = GetComponent<NavMeshAgent>();
         ApplySettings();
+        body = GetComponentInChildren<MeshRenderer>();
+        if (body != null)
+        {
+            restBodyCenter = transform.InverseTransformPoint(body.bounds.center);
+            if (hopHeight > 0f && body.transform != transform)
+            {
+                hopVisual = body.transform;
+                restVisualPosition = hopVisual.localPosition;
+            }
+            originalTint = new MaterialPropertyBlock();
+            attackTint = new MaterialPropertyBlock();
+        }
         health = maxHealth;
-        CreateHealthBar();
+        healthBar = HealthBarUI.Create(transform, new Vector3(0f, healthBarHeight, 0f), false);
+        healthBar.SetHealth(health, maxHealth);
     }
 
     public void TakeDamage(int amount)
@@ -43,7 +89,7 @@ public class EnemyDummy : MonoBehaviour
             return;
         health = Mathf.Max(0, health - amount);
         Debug.Log(name + ": урон " + amount + ", HP " + health + "/" + maxHealth);
-        UpdateHealthBar();
+        healthBar.SetHealth(health, maxHealth);
         if (health <= 0)
         {
             Died?.Invoke();
@@ -55,15 +101,134 @@ public class EnemyDummy : MonoBehaviour
     private void Update()
     {
         Camera cam = Camera.main;
-        if (cam == null)
+        if (cam == null || !agent.isOnNavMesh || health <= 0)
             return;
 
-        // Позицию игрока берём с камеры, а не с корня рига:
-        // при движении головы риг остаётся на месте.
-        Vector3 target = cam.transform.position;
-        target.y = transform.position.y; // цель на уровне пола, а не на высоте головы
+        Vector3 cameraPosition = cam.transform.position;
+        bool canSeePlayer = !requireLineOfSight || CanSee(cameraPosition);
+        Vector3 target = cameraPosition;
+        target.y = transform.position.y;
+        cam.TryGetComponent(out PlayerHealth player);
+        agent.stoppingDistance = player != null
+            ? Mathf.Min(stoppingDistance, attackRange * 0.9f)
+            : stoppingDistance;
 
-        agent.SetDestination(target);
+        // Завершить начатый замах нужно даже при потере видимости.
+        if (preparingAttack || canSeePlayer)
+            UpdateAttack(player, target);
+
+        agent.isStopped = preparingAttack || !canSeePlayer;
+        if (!agent.isStopped)
+            agent.SetDestination(target);
+    }
+
+    private void UpdateAttack(PlayerHealth player, Vector3 target)
+    {
+        if (preparingAttack)
+        {
+            if (Time.time < attackAt && player != null && player.Health > 0)
+                return;
+
+            EndWindup();
+            nextAttackAt = Time.time + attackCooldown;
+            if (CanHit(player, target))
+                player.TakeDamage(attackDamage);
+            return;
+        }
+
+        if (Time.time < nextAttackAt || !CanHit(player, target))
+            return;
+
+        preparingAttack = true;
+        attackAt = Time.time + windup;
+        agent.isStopped = true;
+        if (body != null)
+        {
+            body.GetPropertyBlock(originalTint);
+            body.GetPropertyBlock(attackTint);
+            Material material = body.sharedMaterial;
+            float opacity = material != null && material.HasProperty(BaseColorId)
+                ? material.GetColor(BaseColorId).a
+                : 1f;
+            attackTint.SetColor(BaseColorId, new Color(1f, 0.35f, 0.05f, opacity));
+            body.SetPropertyBlock(attackTint);
+        }
+    }
+
+    private bool CanHit(PlayerHealth player, Vector3 target)
+    {
+        if (player == null || player.Health <= 0 ||
+            (target - transform.position).sqrMagnitude > attackRange * attackRange)
+            return false;
+
+        Vector3 origin = hopVisual != null ? transform.TransformPoint(restBodyCenter)
+            : body != null ? body.bounds.center : transform.position + Vector3.up;
+        Vector3 destination = player.transform.position;
+        // A ray misses colliders that contain its origin. Check from both ends
+        // so an enemy partly inside a wall still cannot hit through it.
+        return !HasAttackObstacle(origin, destination, player.transform)
+            && !HasAttackObstacle(destination, origin, player.transform);
+    }
+
+    private bool HasAttackObstacle(Vector3 from, Vector3 to, Transform player)
+    {
+        Vector3 offset = to - from;
+        foreach (RaycastHit hit in Physics.RaycastAll(from, offset, offset.magnitude,
+                     Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+        {
+            Transform obstacle = hit.collider.transform;
+            if (!obstacle.IsChildOf(transform) && !player.IsChildOf(obstacle))
+                return true;
+        }
+        return false;
+    }
+
+    private void EndWindup()
+    {
+        if (!preparingAttack)
+            return;
+
+        preparingAttack = false;
+        if (body != null)
+            body.SetPropertyBlock(originalTint);
+        if (agent.isOnNavMesh)
+            agent.isStopped = false;
+    }
+
+    private void OnDisable()
+    {
+        EndWindup();
+        if (hopVisual != null)
+            hopVisual.localPosition = restVisualPosition;
+        hopPhase = 0f;
+    }
+
+    /// <summary>
+    /// Прямая видимость: луч от "глаз" моба к камере не должен упираться
+    /// в геометрию сцены. Попадание в самого игрока (его риг)
+    /// помехой не считается — значит, мы его видим.
+    /// </summary>
+    private bool CanSee(Vector3 target)
+    {
+        Vector3 eye = transform.position + Vector3.up * eyeHeight;
+        Vector3 toTarget = target - eye;
+
+        if (toTarget.magnitude > viewDistance)
+            return false;
+
+        Camera cam = Camera.main;
+        foreach (RaycastHit hit in Physics.RaycastAll(eye, toTarget.normalized, toTarget.magnitude,
+                     occlusionMask, QueryTriggerInteraction.Ignore))
+        {
+            Transform obstacle = hit.collider.transform;
+            if (obstacle.IsChildOf(transform) ||
+                (cam != null && obstacle.IsChildOf(cam.transform.root)))
+                continue;
+
+            return false;
+        }
+
+        return true;
     }
 
     private void OnValidate()
@@ -79,64 +244,33 @@ public class EnemyDummy : MonoBehaviour
         agent.stoppingDistance = stoppingDistance;
     }
 
-    // Простой HP-бар над головой: два квада (фон + заливка), повёрнут к камере.
-    private void CreateHealthBar()
-    {
-        var bar = new GameObject("HealthBar");
-        bar.transform.SetParent(transform, false);
-        bar.transform.localPosition = new Vector3(0f, healthBarHeight, 0f);
-
-        var back = GameObject.CreatePrimitive(PrimitiveType.Quad);
-        back.name = "Back";
-        back.transform.SetParent(bar.transform, false);
-        back.transform.localScale = new Vector3(0.42f, 0.06f, 1f);
-        Destroy(back.GetComponent<Collider>());
-        back.GetComponent<Renderer>().material = MakeUnlit(new Color(0.1f, 0.1f, 0.1f));
-
-        var fill = GameObject.CreatePrimitive(PrimitiveType.Quad);
-        fill.name = "Fill";
-        fill.transform.SetParent(bar.transform, false);
-        fill.transform.localPosition = new Vector3(0f, 0f, -0.001f);
-        fill.transform.localScale = new Vector3(0.4f, 0.04f, 1f);
-        Destroy(fill.GetComponent<Collider>());
-        healthFillMaterial = MakeUnlit(Color.green);
-        fill.GetComponent<Renderer>().material = healthFillMaterial;
-        healthFill = fill.transform;
-    }
-
-    private static Material MakeUnlit(Color color)
-    {
-        var mat = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
-        mat.SetColor("_BaseColor", color);
-        return mat;
-    }
-
-    private void UpdateHealthBar()
-    {
-        if (healthFill == null)
-            return;
-        float fraction = maxHealth > 0 ? (float)health / maxHealth : 0f;
-        // сжимаем заливку от центра: сдвигаем, чтобы край оставался на месте
-        healthFill.localScale = new Vector3(0.4f * fraction, 0.04f, 1f);
-        healthFill.localPosition = new Vector3(-0.2f * (1f - fraction), 0f, -0.001f);
-        healthFillMaterial.SetColor("_BaseColor",
-            Color.Lerp(Color.red, Color.green, fraction));
-    }
-
     private void LateUpdate()
     {
-        // бар всегда смотрит на игрока
-        if (healthFill == null)
-            return;
+        UpdateHop();
         Camera cam = Camera.main;
         if (cam != null)
-            healthFill.parent.rotation = Quaternion.LookRotation(
-                healthFill.parent.position - cam.transform.position);
+        {
+            Transform bar = healthBar.transform;
+            bar.rotation = Quaternion.LookRotation(bar.position - cam.transform.position);
+        }
     }
 
-    private void OnDestroy()
+    private void UpdateHop()
     {
-        if (healthFillMaterial != null)
-            Destroy(healthFillMaterial);
+        if (hopVisual == null)
+            return;
+
+        bool moving = agent.isOnNavMesh && !agent.isStopped && agent.velocity.sqrMagnitude > 0.01f;
+        if (moving || hopPhase > 0f)
+        {
+            hopPhase += Time.deltaTime / hopPeriod;
+            if (hopPhase >= 1f)
+                hopPhase = moving ? Mathf.Repeat(hopPhase, 1f) : 0f;
+        }
+
+        // The last part of the cycle is grounded, giving each hop a distinct landing.
+        float flight = Mathf.Clamp01(hopPhase / 0.8f);
+        float height = 4f * hopHeight * flight * (1f - flight);
+        hopVisual.localPosition = restVisualPosition + Vector3.up * height;
     }
 }
