@@ -28,6 +28,8 @@ public class RuneRecognizer : MonoBehaviour
         new Vector2(0.75f, 0f),
     };
 
+    internal static IReadOnlyList<Vector2> SparkTemplate => sparkTemplate;
+
     private List<Vector2> template;
     private List<Vector2> templateReversed;
 
