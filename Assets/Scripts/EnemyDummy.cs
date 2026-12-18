@@ -49,6 +49,7 @@ public class EnemyDummy : MonoBehaviour
     private Vector3 restVisualPosition;
     private Vector3 restBodyCenter;
     private float hopPhase;
+    private AudioSource landingAudio;
     private MaterialPropertyBlock attackTint;
     private MaterialPropertyBlock originalTint;
     private bool preparingAttack;
@@ -74,6 +75,7 @@ public class EnemyDummy : MonoBehaviour
             {
                 hopVisual = body.transform;
                 restVisualPosition = hopVisual.localPosition;
+                landingAudio = GameplaySounds.CreateSlimeSource(gameObject);
             }
             originalTint = new MaterialPropertyBlock();
             attackTint = new MaterialPropertyBlock();
@@ -92,9 +94,14 @@ public class EnemyDummy : MonoBehaviour
         healthBar.SetHealth(health, maxHealth);
         if (health <= 0)
         {
+            GameplaySounds.PlaySlimeDeath(transform.position + Vector3.up * 0.5f);
             Died?.Invoke();
             Debug.Log(name + " уничтожен");
             Destroy(gameObject);
+        }
+        else
+        {
+            GameplaySounds.PlaySlimeHit(transform.position + Vector3.up * 0.5f);
         }
     }
 
@@ -261,15 +268,20 @@ public class EnemyDummy : MonoBehaviour
             return;
 
         bool moving = agent.isOnNavMesh && !agent.isStopped && agent.velocity.sqrMagnitude > 0.01f;
+        const float landingPhase = 0.8f;
         if (moving || hopPhase > 0f)
         {
+            float previousPhase = hopPhase;
             hopPhase += Time.deltaTime / hopPeriod;
+            if (previousPhase < landingPhase && hopPhase >= landingPhase)
+                GameplaySounds.PlaySlimeLanding(landingAudio);
+
             if (hopPhase >= 1f)
                 hopPhase = moving ? Mathf.Repeat(hopPhase, 1f) : 0f;
         }
 
         // The last part of the cycle is grounded, giving each hop a distinct landing.
-        float flight = Mathf.Clamp01(hopPhase / 0.8f);
+        float flight = Mathf.Clamp01(hopPhase / landingPhase);
         float height = 4f * hopHeight * flight * (1f - flight);
         hopVisual.localPosition = restVisualPosition + Vector3.up * height;
     }

@@ -41,7 +41,11 @@ public sealed class ArchiveSceneDoor : MonoBehaviour, IXRSelectFilter
     private void Enter(SelectEnterEventArgs args)
     {
         if (CanEnter())
+        {
             sceneLoad = SceneManager.LoadSceneAsync(destinationScene);
+            if (sceneLoad != null)
+                GameplaySounds.PlayDoorOpening();
+        }
     }
 
     private bool CanEnter()

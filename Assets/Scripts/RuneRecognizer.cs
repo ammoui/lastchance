@@ -89,8 +89,12 @@ public class RuneRecognizer : MonoBehaviour
     private void OnGestureFinished(List<Vector3> gesture3d)
     {
         if (gesture3d == null || gesture3d.Count < 2)
+        {
+            GameplaySounds.PlayRuneResult(transform.position, false);
             return;
-        Recognize(To2D(gesture3d));
+        }
+        float score = Recognize(To2D(gesture3d));
+        GameplaySounds.PlayRuneResult(transform.position, score >= threshold);
     }
 
     // Проекция на плоскость перед игроком: вправо — от камеры, вверх — мировая

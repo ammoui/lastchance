@@ -11,6 +11,7 @@ public sealed class PlayerHealth : MonoBehaviour
     public int Health { get; private set; } = MaxHealth;
 
     private HealthBarUI bar;
+    private AudioSource damageAudio;
     private bool pausedForDefeat;
     private float previousTimeScale;
 
@@ -40,6 +41,8 @@ public sealed class PlayerHealth : MonoBehaviour
 
     private void Awake()
     {
+        damageAudio = gameObject.AddComponent<AudioSource>();
+        damageAudio.playOnAwake = false;
         bar = HealthBarUI.Create(transform, new Vector3(0f, -0.28f, 1.15f), true);
         bar.SetHealth(Health, MaxHealth);
     }
@@ -51,6 +54,7 @@ public sealed class PlayerHealth : MonoBehaviour
 
         Health = Mathf.Max(0, Health - amount);
         bar.SetHealth(Health, MaxHealth);
+        GameplaySounds.PlayPlayerHit(damageAudio);
         if (Health == 0)
             StartCoroutine(ReturnToLobby());
     }

@@ -127,6 +127,7 @@ public class RuneProjectileLauncher : MonoBehaviour
         go.transform.rotation = Quaternion.LookRotation(dir);
         var proj = go.AddComponent<RuneProjectile>();
         proj.Init(origin, dir, target, mat, speed, turnSpeed, hitRadius, lifetime, damage);
+        GameplaySounds.PlaySpark(origin);
     }
 
     private void FitVisual(GameObject visual)

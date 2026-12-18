@@ -42,6 +42,8 @@ public class RuneCaster : MonoBehaviour
     private Coroutine fadeCoroutine;
     private float startTime;
     private bool drawing;
+    private AudioSource drawingAudio;
+    private Coroutine drawingFade;
     private bool waitRelease; // жест закрылся сам, а курок ещё держат
 
     private void Awake()
@@ -53,6 +55,7 @@ public class RuneCaster : MonoBehaviour
         lineMaterial = line.material;
 
         haptics = GetComponentInParent<HapticImpulsePlayer>(true);
+        drawingAudio = GameplaySounds.CreateDrawingSource(wandTip != null ? wandTip.gameObject : gameObject);
     }
 
     private void OnEnable()
@@ -63,6 +66,11 @@ public class RuneCaster : MonoBehaviour
     private void OnDisable()
     {
         drawing = false;
+        if (drawingAudio != null)
+            drawingAudio.Stop();
+        if (drawingFade != null)
+            StopCoroutine(drawingFade);
+        drawingFade = null;
         fadeCoroutine = null;
         line.positionCount = 0;
     }
@@ -100,6 +108,14 @@ public class RuneCaster : MonoBehaviour
         }
 
         drawing = true;
+        if (drawingAudio != null && drawingAudio.clip != null)
+        {
+            if (drawingFade != null)
+                StopCoroutine(drawingFade);
+            drawingFade = null;
+            drawingAudio.volume = 0.23f;
+            drawingAudio.Play();
+        }
         startTime = Time.time;
         points.Clear();
         line.positionCount = 0;
@@ -120,10 +136,13 @@ public class RuneCaster : MonoBehaviour
     private void FinishGesture()
     {
         drawing = false;
+        if (drawingAudio != null && drawingAudio.isPlaying)
+            drawingFade = StartCoroutine(FadeDrawingSound());
         waitRelease = true;
 
         if (Time.time - startTime < minGestureTime)
         {
+            GameplaySounds.PlayRuneResult(WandTipPosition, false);
             line.positionCount = 0;
             Debug.Log("Жест слишком короткий, точек: " + points.Count);
             return;
@@ -134,6 +153,22 @@ public class RuneCaster : MonoBehaviour
         GestureFinished?.Invoke(LastGesture);
         if (fadeTrail)
             fadeCoroutine = StartCoroutine(FadeTrail());
+    }
+
+    private IEnumerator FadeDrawingSound()
+    {
+        const float duration = 0.08f;
+        float volume = drawingAudio.volume;
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.unscaledDeltaTime;
+            drawingAudio.volume = volume * (1f - Mathf.Clamp01(elapsed / duration));
+            yield return null;
+        }
+
+        drawingAudio.Stop();
+        drawingFade = null;
     }
 
     private IEnumerator FadeTrail()
